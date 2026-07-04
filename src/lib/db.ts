@@ -61,19 +61,19 @@ export interface Vote {
   voterGender?: 'boy' | 'girl';
 }
 
-// Vercel KV Config
-const isKV = !!process.env.KV_REST_API_URL && !!process.env.KV_REST_API_TOKEN;
+// Vercel KV / Upstash Redis Config — support both naming conventions
+const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const isKV = !!KV_URL && !!KV_TOKEN;
 
 const kvRequest = async (command: string[]) => {
-  const url = process.env.KV_REST_API_URL;
-  const token = process.env.KV_REST_API_TOKEN;
-  if (!url || !token) return null;
+  if (!KV_URL || !KV_TOKEN) return null;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(KV_URL, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${KV_TOKEN}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(command),
