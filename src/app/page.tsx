@@ -110,7 +110,7 @@ export default function Home() {
       </motion.div>
 
       <footer className="absolute bottom-8 text-white/20 text-xs font-semibold uppercase tracking-widest z-10">
-        Powered by Antigravity
+        Made by Abhay & Parv with lots of ☕
       </footer>
     </div>
   );

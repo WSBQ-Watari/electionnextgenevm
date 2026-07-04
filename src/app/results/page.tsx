@@ -248,7 +248,7 @@ function ResultsContent() {
 
                 <div className="space-y-4">
                   <h3 className="text-xl text-zinc-500 uppercase tracking-widest">A Next-Gen Production</h3>
-                  <p className="text-3xl font-bold text-white">The Antigravity Team</p>
+                  <p className="text-3xl font-bold text-white">Abhay & Parv</p>
                 </div>
 
                 <div className="space-y-4">
