@@ -9,9 +9,9 @@ export async function GET(request: Request) {
 
     let election;
     if (electionName) {
-      election = getElectionByName(electionName);
+      election = await getElectionByName(electionName);
     } else {
-      election = getActiveElection();
+      election = await getActiveElection();
     }
 
     if (!election) {
@@ -22,8 +22,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Election is not yet completed' }, { status: 403 });
     }
 
-    const votes = getVotes(election.name);
-    const candidates = getCandidates(election.name);
+    const votes = await getVotes(election.name);
+    const candidates = await getCandidates(election.name);
 
     if (election.type === 'vb_council') {
       // Group candidates by gender

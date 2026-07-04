@@ -4,13 +4,13 @@ import { getActiveElection, getVotes, getVoters, getCandidates } from '@/lib/db'
 
 export async function GET() {
   try {
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 404 });
     }
 
-    const votes = getVotes(election.name);
-    const eligibleVoters = getVoters(election.name);
+    const votes = await getVotes(election.name);
+    const eligibleVoters = await getVoters(election.name);
 
     // Calculate total students (boys + girls)
     const totalBoys = eligibleVoters.filter(v => v.gender === 'boy').length;
@@ -19,7 +19,7 @@ export async function GET() {
     const boysVotes = votes.filter(v => v.voterGender === 'boy').length;
     const girlsVotes = votes.filter(v => v.voterGender === 'girl').length;
 
-    const candidates = getCandidates(election.name);
+    const candidates = await getCandidates(election.name);
 
     // Generate recent ticker events
     const sortedVotes = [...votes].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());

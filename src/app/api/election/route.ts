@@ -4,10 +4,10 @@ import { getActiveElection, createElection, updateElectionStatus, deleteElection
 
 export async function GET() {
   try {
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (election) {
-      const candidates = getCandidates(election.name);
-      const voters = getVoters(election.name);
+      const candidates = await getCandidates(election.name);
+      const voters = await getVoters(election.name);
       const votersCount = voters.length;
       const boysCount = voters.filter(v => v.gender === 'boy').length;
       const girlsCount = voters.filter(v => v.gender === 'girl').length;
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
       const { name, type, year, date, month } = payload;
       if (!name || !type) return NextResponse.json({ error: 'Name and type are required' }, { status: 400 });
       
-      const success = createElection(name, type, Number(year), date, month);
+      const success = await createElection(name, type, Number(year), date, month);
       if (!success) {
         return NextResponse.json({ error: 'An election with this name already exists' }, { status: 400 });
       }
@@ -37,13 +37,13 @@ export async function POST(request: Request) {
 
     if (action === 'update_status') {
       const { name, status } = payload;
-      updateElectionStatus(name, status);
+      await updateElectionStatus(name, status);
       return NextResponse.json({ success: true });
     }
 
     if (action === 'delete') {
       const { name } = payload;
-      const success = deleteElection(name);
+      const success = await deleteElection(name);
       if (!success) {
         return NextResponse.json({ error: 'Election not found' }, { status: 404 });
       }
@@ -52,13 +52,13 @@ export async function POST(request: Request) {
 
     if (action === 'archive') {
       const { name } = payload;
-      archiveElection(name);
+      await archiveElection(name);
       return NextResponse.json({ success: true });
     }
 
     if (action === 'factory_reset') {
       const { factoryReset } = await import('@/lib/db');
-      factoryReset();
+      await factoryReset();
       return NextResponse.json({ success: true });
     }
 

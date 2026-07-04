@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getConfig, saveConfig } from '@/lib/db';
 
 export async function GET() {
-  const config = getConfig();
+  const config = await getConfig();
   // Return config but mask the actual keys for security
   return NextResponse.json({
     hasAiApiKey: !!config.aiApiKey,
@@ -15,7 +15,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const data = await request.json();
-    const config = getConfig();
+    const config = await getConfig();
 
     // Only update if provided
     if (data.aiApiKey !== undefined) {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       config.aiNewsEnabled = data.aiNewsEnabled;
     }
 
-    saveConfig(config);
+    await saveConfig(config);
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

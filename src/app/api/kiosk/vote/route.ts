@@ -9,7 +9,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 400 });
     }
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     }
 
     // Cast vote and generate receipt
-    const receiptHash = castVote(election.name, admissionNo, candidateId, gender || 'unknown');
+    const receiptHash = await castVote(election.name, admissionNo, candidateId, gender || 'unknown');
 
     return NextResponse.json({ success: true, receiptHash });
   } catch (error: any) {

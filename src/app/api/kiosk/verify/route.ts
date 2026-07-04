@@ -9,7 +9,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Admission Number is required' }, { status: 400 });
     }
 
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 400 });
     }
@@ -18,12 +18,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Voting is not currently active' }, { status: 400 });
     }
 
-    // Check voting phase logic for vb_council
-    if (election.type === 'vb_council') {
-      // In vb_council, voters must match the current phase
-    }
-
-    const voters = getVoters(election.name);
+    const voters = await getVoters(election.name);
     if (voters.length === 0) {
       return NextResponse.json({ error: 'Voter database is empty.' }, { status: 500 });
     }
@@ -45,7 +40,7 @@ export async function POST(request: Request) {
     }
 
     // Check if already voted
-    const votes = getVotes(election.name);
+    const votes = await getVotes(election.name);
     if (votes.some(v => String(v.voterAdmissionNo) === String(admissionNo))) {
       return NextResponse.json({ error: 'This student has already cast their vote!' }, { status: 403 });
     }

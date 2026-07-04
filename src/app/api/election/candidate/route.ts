@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 export async function POST(request: Request) {
   try {
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 400 });
     }
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       gender: gender || undefined
     };
 
-    addCandidate(election.name, newCandidate);
+    await addCandidate(election.name, newCandidate);
 
     return NextResponse.json({ success: true, candidate: newCandidate });
   } catch (error: any) {
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 400 });
     }
@@ -59,7 +59,7 @@ export async function DELETE(request: Request) {
     }
 
     const { deleteCandidate } = await import('@/lib/db');
-    deleteCandidate(election.name, candidateId);
+    await deleteCandidate(election.name, candidateId);
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

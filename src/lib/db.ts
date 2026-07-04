@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { cookies } from 'next/headers';
 
 // Constants
 const DATA_DIR = process.env.VERCEL 
@@ -60,61 +61,108 @@ export interface Vote {
   voterGender?: 'boy' | 'girl';
 }
 
-// Global Config Helpers
-export const getConfig = (): AppConfig => {
-  if (!fs.existsSync(CONFIG_FILE)) {
-    const defaultConf: AppConfig = { activeElectionName: null, aiNewsEnabled: false };
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(defaultConf, null, 2));
-    return defaultConf;
+// Vercel KV Config
+const isKV = !!process.env.KV_REST_API_URL && !!process.env.KV_REST_API_TOKEN;
+
+const kvRequest = async (command: string[]) => {
+  const url = process.env.KV_REST_API_URL;
+  const token = process.env.KV_REST_API_TOKEN;
+  if (!url || !token) return null;
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(command),
+      next: { revalidate: 0 }
+    });
+    const data = await res.json();
+    return data.result;
+  } catch (err) {
+    console.error("KV Request error:", err);
+    return null;
   }
-  return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8'));
 };
 
-export const saveConfig = (config: AppConfig) => {
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+// Namespace partition based on Login Cookies
+export const getSessionNamespace = async (): Promise<string> => {
+  try {
+    const cookieStore = await cookies();
+    const id = cookieStore.get('sync_election_id')?.value;
+    const pass = cookieStore.get('sync_election_pass')?.value;
+    if (id && pass) {
+      return crypto.createHash('sha256').update(`${id}-${pass}`).digest('hex').substring(0, 16);
+    }
+  } catch (e) {}
+  return 'default';
 };
 
-// Folder Builders
-const getElectionDir = (name: string) => path.join(ELECTIONS_DIR, name.replace(/[^a-zA-Z0-9_-]/g, '_'));
-const getVoterDir = (name: string) => path.join(getElectionDir(name), 'VOTER_STUDENT');
-const getCandidateDir = (name: string) => path.join(getElectionDir(name), 'CANDIDATE');
-const getResultDir = (name: string) => path.join(getElectionDir(name), 'ELECTION_RESULT');
-
-// File Paths
-const getElectionConfFile = (name: string) => path.join(getElectionDir(name), 'config.json');
-const getVotersFile = (name: string) => path.join(getVoterDir(name), 'voters.json');
-const getCandidatesFile = (name: string) => path.join(getCandidateDir(name), 'candidates.json');
-const getVotesFile = (name: string) => path.join(getResultDir(name), 'votes.json');
-const getAuditFile = (name: string) => path.join(getResultDir(name), 'audit.log');
+// Local File Path Builders
+const getElectionConfFile = (ns: string) => path.join(ELECTIONS_DIR, `${ns}_config.json`);
+const getVotersFile = (ns: string) => path.join(ELECTIONS_DIR, `${ns}_voters.json`);
+const getCandidatesFile = (ns: string) => path.join(ELECTIONS_DIR, `${ns}_candidates.json`);
+const getVotesFile = (ns: string) => path.join(ELECTIONS_DIR, `${ns}_votes.json`);
+const getAuditFile = (ns: string) => path.join(ELECTIONS_DIR, `${ns}_audit.log`);
 
 // API Functions
 
-export const getActiveElectionName = (): string | null => {
-  return getConfig().activeElectionName;
+export const getConfig = async (): Promise<AppConfig> => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    const data = await kvRequest(['GET', `evm:${ns}:config`]);
+    if (data) return JSON.parse(data);
+    const defaultConf: AppConfig = { activeElectionName: null, aiNewsEnabled: false };
+    await kvRequest(['SET', `evm:${ns}:config`, JSON.stringify(defaultConf)]);
+    return defaultConf;
+  } else {
+    const file = CONFIG_FILE;
+    if (!fs.existsSync(file)) {
+      const defaultConf: AppConfig = { activeElectionName: null, aiNewsEnabled: false };
+      fs.writeFileSync(file, JSON.stringify(defaultConf, null, 2));
+      return defaultConf;
+    }
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  }
 };
 
-export const getActiveElection = (): Election | null => {
-  const name = getActiveElectionName();
+export const saveConfig = async (config: AppConfig) => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:config`, JSON.stringify(config)]);
+  } else {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  }
+};
+
+export const getActiveElectionName = async (): Promise<string | null> => {
+  const config = await getConfig();
+  return config.activeElectionName;
+};
+
+export const getActiveElection = async (): Promise<Election | null> => {
+  const name = await getActiveElectionName();
   if (!name) return null;
   return getElectionByName(name);
 };
 
-export const getElectionByName = (name: string): Election | null => {
-  const file = getElectionConfFile(name);
-  if (!fs.existsSync(file)) return null;
-  return JSON.parse(fs.readFileSync(file, 'utf-8'));
+export const getElectionByName = async (name: string): Promise<Election | null> => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    const data = await kvRequest(['GET', `evm:${ns}:election`]);
+    return data ? JSON.parse(data) : null;
+  } else {
+    const file = getElectionConfFile(ns);
+    if (!fs.existsSync(file)) return null;
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  }
 };
 
-export const createElection = (name: string, type: ElectionType, year: number, date: string, month: string): boolean => {
-  const dir = getElectionDir(name);
-  if (fs.existsSync(dir)) return false; // Already exists
-
-  // Create Folders
-  fs.mkdirSync(dir, { recursive: true });
-  fs.mkdirSync(getVoterDir(name), { recursive: true });
-  fs.mkdirSync(getCandidateDir(name), { recursive: true });
-  fs.mkdirSync(getResultDir(name), { recursive: true });
-
+export const createElection = async (name: string, type: ElectionType, year: number, date: string, month: string): Promise<boolean> => {
+  const ns = await getSessionNamespace();
+  
   const newElection: Election = {
     name,
     type,
@@ -124,93 +172,161 @@ export const createElection = (name: string, type: ElectionType, year: number, d
     status: 'setup_candidates'
   };
 
-  // Create Files
-  fs.writeFileSync(getElectionConfFile(name), JSON.stringify(newElection, null, 2));
-  fs.writeFileSync(getVotersFile(name), JSON.stringify([], null, 2));
-  fs.writeFileSync(getCandidatesFile(name), JSON.stringify([], null, 2));
-  fs.writeFileSync(getVotesFile(name), JSON.stringify([], null, 2));
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:election`, JSON.stringify(newElection)]);
+    await kvRequest(['SET', `evm:${ns}:voters`, JSON.stringify([])]);
+    await kvRequest(['SET', `evm:${ns}:candidates`, JSON.stringify([])]);
+    await kvRequest(['SET', `evm:${ns}:votes`, JSON.stringify([])]);
+  } else {
+    fs.writeFileSync(getElectionConfFile(ns), JSON.stringify(newElection, null, 2));
+    fs.writeFileSync(getVotersFile(ns), JSON.stringify([], null, 2));
+    fs.writeFileSync(getCandidatesFile(ns), JSON.stringify([], null, 2));
+    fs.writeFileSync(getVotesFile(ns), JSON.stringify([], null, 2));
+  }
   
-  // Set as active
-  const config = getConfig();
+  const config = await getConfig();
   config.activeElectionName = name;
-  saveConfig(config);
+  await saveConfig(config);
 
-  logAudit(name, 'ELECTION_CREATED', `Election ${name} initialized as ${type}.`);
+  await logAudit(name, 'ELECTION_CREATED', `Election ${name} initialized as ${type}.`);
   return true;
 };
 
-export const updateElectionStatus = (name: string, status: ElectionStatus) => {
-  const election = getElectionByName(name);
+export const updateElectionStatus = async (name: string, status: ElectionStatus) => {
+  const ns = await getSessionNamespace();
+  const election = await getElectionByName(name);
   if (!election) throw new Error("Election not found");
+  
   election.status = status;
-  fs.writeFileSync(getElectionConfFile(name), JSON.stringify(election, null, 2));
-  logAudit(name, 'STATUS_CHANGE', `Election status changed to ${status}`);
+  
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:election`, JSON.stringify(election)]);
+  } else {
+    fs.writeFileSync(getElectionConfFile(ns), JSON.stringify(election, null, 2));
+  }
+  await logAudit(name, 'STATUS_CHANGE', `Election status changed to ${status}`);
 };
 
-export const archiveElection = (name: string) => {
-  const config = getConfig();
+export const archiveElection = async (name: string) => {
+  const config = await getConfig();
   if (config.activeElectionName === name) {
     config.activeElectionName = null;
-    saveConfig(config);
+    await saveConfig(config);
   }
 };
 
-export const deleteElection = (name: string): boolean => {
-  const dir = getElectionDir(name);
-  if (!fs.existsSync(dir)) return false;
-
-  fs.rmSync(dir, { recursive: true, force: true });
+export const deleteElection = async (name: string): Promise<boolean> => {
+  const ns = await getSessionNamespace();
   
-  const config = getConfig();
+  if (isKV) {
+    await kvRequest(['DEL', `evm:${ns}:election`]);
+    await kvRequest(['DEL', `evm:${ns}:voters`]);
+    await kvRequest(['DEL', `evm:${ns}:candidates`]);
+    await kvRequest(['DEL', `evm:${ns}:votes`]);
+    await kvRequest(['DEL', `evm:${ns}:audit`]);
+  } else {
+    const confFile = getElectionConfFile(ns);
+    if (fs.existsSync(confFile)) fs.unlinkSync(confFile);
+    
+    const votersFile = getVotersFile(ns);
+    if (fs.existsSync(votersFile)) fs.unlinkSync(votersFile);
+    
+    const candidatesFile = getCandidatesFile(ns);
+    if (fs.existsSync(candidatesFile)) fs.unlinkSync(candidatesFile);
+    
+    const votesFile = getVotesFile(ns);
+    if (fs.existsSync(votesFile)) fs.unlinkSync(votesFile);
+    
+    const auditFile = getAuditFile(ns);
+    if (fs.existsSync(auditFile)) fs.unlinkSync(auditFile);
+  }
+  
+  const config = await getConfig();
   if (config.activeElectionName === name) {
     config.activeElectionName = null;
-    saveConfig(config);
+    await saveConfig(config);
   }
   return true;
 };
 
 // Candidates API
-export const getCandidates = (name: string): Candidate[] => {
-  const file = getCandidatesFile(name);
-  if (!fs.existsSync(file)) return [];
-  return JSON.parse(fs.readFileSync(file, 'utf-8'));
+export const getCandidates = async (name: string): Promise<Candidate[]> => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    const data = await kvRequest(['GET', `evm:${ns}:candidates`]);
+    return data ? JSON.parse(data) : [];
+  } else {
+    const file = getCandidatesFile(ns);
+    if (!fs.existsSync(file)) return [];
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  }
 };
 
-export const addCandidate = (name: string, candidate: Candidate) => {
-  const candidates = getCandidates(name);
+export const addCandidate = async (name: string, candidate: Candidate) => {
+  const ns = await getSessionNamespace();
+  const candidates = await getCandidates(name);
   candidates.push(candidate);
-  fs.writeFileSync(getCandidatesFile(name), JSON.stringify(candidates, null, 2));
-  logAudit(name, 'CANDIDATE_ADDED', `Candidate ${candidate.name} added to party ${candidate.partyName}`);
+  
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:candidates`, JSON.stringify(candidates)]);
+  } else {
+    fs.writeFileSync(getCandidatesFile(ns), JSON.stringify(candidates, null, 2));
+  }
+  await logAudit(name, 'CANDIDATE_ADDED', `Candidate ${candidate.name} added to party ${candidate.partyName}`);
 };
 
-export const deleteCandidate = (name: string, candidateId: string) => {
-  let candidates = getCandidates(name);
+export const deleteCandidate = async (name: string, candidateId: string) => {
+  const ns = await getSessionNamespace();
+  let candidates = await getCandidates(name);
   candidates = candidates.filter(c => c.id !== candidateId);
-  fs.writeFileSync(getCandidatesFile(name), JSON.stringify(candidates, null, 2));
-  logAudit(name, 'CANDIDATE_DELETED', `Candidate with ID ${candidateId} was deleted`);
+  
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:candidates`, JSON.stringify(candidates)]);
+  } else {
+    fs.writeFileSync(getCandidatesFile(ns), JSON.stringify(candidates, null, 2));
+  }
+  await logAudit(name, 'CANDIDATE_DELETED', `Candidate with ID ${candidateId} was deleted`);
 };
 
 // Voters API
-export const getVoters = (name: string): Voter[] => {
-  const file = getVotersFile(name);
-  if (!fs.existsSync(file)) return [];
-  return JSON.parse(fs.readFileSync(file, 'utf-8'));
+export const getVoters = async (name: string): Promise<Voter[]> => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    const data = await kvRequest(['GET', `evm:${ns}:voters`]);
+    return data ? JSON.parse(data) : [];
+  } else {
+    const file = getVotersFile(ns);
+    if (!fs.existsSync(file)) return [];
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  }
 };
 
-export const saveVoters = (name: string, voters: Voter[]) => {
-  fs.writeFileSync(getVotersFile(name), JSON.stringify(voters, null, 2));
-  logAudit(name, 'VOTERS_UPLOADED', `${voters.length} voters loaded from Excel data.`);
+export const saveVoters = async (name: string, voters: Voter[]) => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:voters`, JSON.stringify(voters)]);
+  } else {
+    fs.writeFileSync(getVotersFile(ns), JSON.stringify(voters, null, 2));
+  }
+  await logAudit(name, 'VOTERS_UPLOADED', `${voters.length} voters loaded from Excel data.`);
 };
 
 // Voting API
-export const getVotes = (name: string): Vote[] => {
-  const file = getVotesFile(name);
-  if (!fs.existsSync(file)) return [];
-  return JSON.parse(fs.readFileSync(file, 'utf-8'));
+export const getVotes = async (name: string): Promise<Vote[]> => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    const data = await kvRequest(['GET', `evm:${ns}:votes`]);
+    return data ? JSON.parse(data) : [];
+  } else {
+    const file = getVotesFile(ns);
+    if (!fs.existsSync(file)) return [];
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  }
 };
 
-export const castVote = (name: string, admissionNo: string, candidateId: string, gender: 'boy'|'girl'): string => {
-  const votes = getVotes(name);
+export const castVote = async (name: string, admissionNo: string, candidateId: string, gender: 'boy'|'girl'): Promise<string> => {
+  const ns = await getSessionNamespace();
+  const votes = await getVotes(name);
   
   if (votes.some(v => v.voterAdmissionNo === admissionNo)) {
     throw new Error("Student has already voted");
@@ -227,27 +343,61 @@ export const castVote = (name: string, admissionNo: string, candidateId: string,
   };
 
   votes.push(vote);
-  fs.writeFileSync(getVotesFile(name), JSON.stringify(votes, null, 2));
   
-  logAudit(name, 'VOTE_CAST', `Vote cast with receipt ${receiptHash}`);
+  if (isKV) {
+    await kvRequest(['SET', `evm:${ns}:votes`, JSON.stringify(votes)]);
+  } else {
+    fs.writeFileSync(getVotesFile(ns), JSON.stringify(votes, null, 2));
+  }
+  
+  await logAudit(name, 'VOTE_CAST', `Vote cast with receipt ${receiptHash}`);
 
   return receiptHash;
 };
 
-export const logAudit = (name: string, action: string, details: string) => {
-  const file = getAuditFile(name);
+export const logAudit = async (name: string, action: string, details: string) => {
+  const ns = await getSessionNamespace();
   const timestamp = new Date().toISOString();
   const rawLog = `[${timestamp}] [${action}] ${details}`;
   const hash = crypto.createHash('sha256').update(rawLog).digest('hex');
   const logLine = `${rawLog} | HASH:${hash}\n`;
-  fs.appendFileSync(file, logLine);
+  
+  if (isKV) {
+    const existing = await kvRequest(['GET', `evm:${ns}:audit`]);
+    const logs = existing ? JSON.parse(existing) : [];
+    logs.push(logLine);
+    await kvRequest(['SET', `evm:${ns}:audit`, JSON.stringify(logs)]);
+  } else {
+    const file = getAuditFile(ns);
+    fs.appendFileSync(file, logLine);
+  }
 };
 
-export const factoryReset = () => {
-  if (fs.existsSync(ELECTIONS_DIR)) {
-    fs.rmSync(ELECTIONS_DIR, { recursive: true, force: true });
-    fs.mkdirSync(ELECTIONS_DIR, { recursive: true });
+export const factoryReset = async () => {
+  const ns = await getSessionNamespace();
+  if (isKV) {
+    await kvRequest(['DEL', `evm:${ns}:election`]);
+    await kvRequest(['DEL', `evm:${ns}:voters`]);
+    await kvRequest(['DEL', `evm:${ns}:candidates`]);
+    await kvRequest(['DEL', `evm:${ns}:votes`]);
+    await kvRequest(['DEL', `evm:${ns}:audit`]);
+    
+    const defaultConf: AppConfig = { activeElectionName: null };
+    await kvRequest(['SET', `evm:${ns}:config`, JSON.stringify(defaultConf)]);
+  } else {
+    const confFile = getElectionConfFile(ns);
+    if (fs.existsSync(confFile)) fs.unlinkSync(confFile);
+    
+    const votersFile = getVotersFile(ns);
+    if (fs.existsSync(votersFile)) fs.unlinkSync(votersFile);
+    
+    const candidatesFile = getCandidatesFile(ns);
+    if (fs.existsSync(candidatesFile)) fs.unlinkSync(candidatesFile);
+    
+    const votesFile = getVotesFile(ns);
+    if (fs.existsSync(votesFile)) fs.unlinkSync(votesFile);
+    
+    const auditFile = getAuditFile(ns);
+    if (fs.existsSync(auditFile)) fs.unlinkSync(auditFile);
   }
-  const defaultConf: AppConfig = { activeElectionName: null };
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(defaultConf, null, 2));
 };

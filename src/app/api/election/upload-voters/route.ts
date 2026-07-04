@@ -4,7 +4,7 @@ import * as xlsx from 'xlsx';
 
 export async function POST(request: Request) {
   try {
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 400 });
     }
@@ -48,14 +48,14 @@ export async function POST(request: Request) {
     }
 
     const { getVoters } = await import('@/lib/db');
-    
+
     let allVoters = newVoters;
     if (append) {
-       const existing = getVoters(election.name);
+       const existing = await getVoters(election.name);
        allVoters = [...existing, ...newVoters];
     }
 
-    saveVoters(election.name, allVoters);
+    await saveVoters(election.name, allVoters);
 
     return NextResponse.json({ success: true, count: newVoters.length, totalCount: allVoters.length });
 
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
 
 export async function DELETE() {
   try {
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 400 });
     }
@@ -76,7 +76,7 @@ export async function DELETE() {
     }
 
     const { saveVoters } = await import('@/lib/db');
-    saveVoters(election.name, []);
+    await saveVoters(election.name, []);
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

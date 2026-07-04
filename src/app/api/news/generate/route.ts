@@ -5,22 +5,22 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const config = getConfig();
+    const config = await getConfig();
 
     // Fast fail if not configured or disabled
     if (!config.aiNewsEnabled || !config.aiApiKey || !config.elevenLabsApiKey) {
       return NextResponse.json({ error: 'AI News Anchor is disabled or missing API keys.' }, { status: 400 });
     }
 
-    const election = getActiveElection();
+    const election = await getActiveElection();
     if (!election) {
       return NextResponse.json({ error: 'No active election' }, { status: 404 });
     }
 
     // Gather Stats
-    const votes = getVotes(election.name);
-    const eligibleVoters = getVoters(election.name);
-    const candidates = getCandidates(election.name);
+    const votes = await getVotes(election.name);
+    const eligibleVoters = await getVoters(election.name);
+    const candidates = await getCandidates(election.name);
 
     const totalVoters = eligibleVoters.length;
     const turnoutPercent = totalVoters > 0 ? Math.round((votes.length / totalVoters) * 100) : 0;
