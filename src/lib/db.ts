@@ -3,7 +3,9 @@ import path from 'path';
 import crypto from 'crypto';
 
 // Constants
-const DATA_DIR = path.join(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL 
+  ? path.join('/tmp', 'data') 
+  : path.join(process.cwd(), 'data');
 const ELECTIONS_DIR = path.join(DATA_DIR, 'elections');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 
